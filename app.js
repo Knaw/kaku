@@ -302,7 +302,11 @@ $('new').onclick = $('start').onclick = () => { if (page && !page.sample && !use
 function setFinger(v) { finger = v; pref.set('finger', v); $('finger').checked = v; }
 $('finger').checked = finger; $('finger').onchange = e => setFinger(e.target.checked);
 $('roma').checked = romOn; $('roma').onchange = e => { romOn = e.target.checked; pref.set('romaji', romOn); GAP = romOn ? 60 : 44; layout(); notes(); panel(); };
-$('more').onclick = () => { const s = pref.get('size', 1); for (const b of $('size').children) b.ariaPressed = +b.dataset.n === s; $('dMore').showModal(); };
+$('more').onclick = () => { const s = pref.get('size', 1); for (const b of $('size').children) b.ariaPressed = +b.dataset.n === s; $('dMore').showModal(); offline(); };
+async function offline() { // is the whole app saved on this device, and which version?
+  if (window.claude?.use) return; let v = ''; try { if (navigator.serviceWorker?.controller) v = (await caches.keys()).filter(k => /^kaku-\d+$/.test(k)).map(k => +k.slice(5)).sort((a, b) => b - a)[0]; } catch { }
+  $('off').hidden = false; $('off').textContent = v ? `Saved for offline use, version ${v}.` : 'Not saved for offline use yet. Stay online for a moment, then reopen.';
+}
 $('size').onclick = e => { const n = +e.target.dataset.n; if (!n) return; pref.set('size', n); for (const b of $('size').children) b.ariaPressed = b === e.target; recol(autoCols()); };
 function recol(n) { // keep the writing, flow it into the new number of columns
   if (n === page.cols) return; own(); const out = {}, force = {}; let r = 0, lastRow = null, c = 0;
@@ -347,7 +351,8 @@ function example(strokes) { // drawn from the stroke templates, one square per c
   } catch { $('load').textContent = 'The dictionary didn’t load. Check your connection and reload the page; your writing is saved.'; }
   if (!window.claude?.use) {
     navigator.storage?.persist?.().catch(() => { });
-    if ('serviceWorker' in navigator) { const had = navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => { }); navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !past.length && !ptr) location.reload(); }); } // show an update at once unless writing has begun
+    if ('serviceWorker' in navigator) { const had = navigator.serviceWorker.controller; const reg = () => navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => { }); reg(); setTimeout(reg, 660000); // again once a fresh update has reached every server
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !past.length && !ptr) location.reload(); }); } // show an update at once unless writing has begun
     $('install').hidden = matchMedia('(display-mode:standalone)').matches || navigator.standalone === true;
   }
 })();

@@ -23,7 +23,7 @@ After the first full load it opens and reads handwriting offline.
 
 ## Files
 
-`recog.js` matches strokes, `reader.js` handles small kana and punctuation, `engine.js` finds words and conjugations, `app.js` is the paper and panel. After changing any file, raise the version in `sw.js`.
+`recog.js` matches strokes, `reader.js` handles small kana and punctuation, `engine.js` finds words and conjugations, `app.js` is the paper and panel. After changing any file, run `python3 stamp.py` before you push, or installed copies won't update.
 
 ## Data credits
 
