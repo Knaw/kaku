@@ -45,6 +45,12 @@ header i{flex:1}
 .a b{display:block;font-weight:400;color:var(--soft);font-size:13px;overflow:hidden;text-overflow:ellipsis}
 .a i{display:block;font-style:normal;font-weight:400;color:var(--ink);font-size:13px;overflow:hidden;text-overflow:ellipsis}
 .a.p{border-top-color:transparent;font-weight:400;color:var(--soft);font-size:13px}
+#tray{grid-area:2/1;position:relative;pointer-events:none;z-index:2}
+#pop{position:absolute;pointer-events:auto;width:min(268px,calc(100% - 16px));display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:12px;background:var(--panel);color:var(--on);border-radius:16px;box-shadow:0 10px 30px rgb(10 14 34/.35);-webkit-user-select:none;user-select:none}
+#pop p{grid-column:1/-1;margin:0;font-size:14px;color:var(--dim)}
+#pop button{height:54px;border-radius:10px;background:var(--panel2);font-size:30px;line-height:1}
+#pop button[aria-pressed=true]{background:var(--hot);color:#1b1430}
+#pop .auto{grid-column:1/-1;height:44px;font-size:15px}
 #hint{grid-area:2/1;align-self:end;justify-self:center;margin-bottom:16px;z-index:1}
 #hint button{background:var(--red);color:var(--paper);font-weight:600;height:48px;padding:0 22px;border-radius:24px}
 
@@ -113,10 +119,11 @@ dialog input[type=checkbox]{width:28px;height:28px;accent-color:var(--red)}
  <button id="more" aria-label="Options"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.2"/></svg></button>
 </header>
 <main id="paper" aria-label="Writing paper"><div id="sheet"><canvas id="cv"></canvas><div id="notes"></div></div></main>
+<div id="tray"><div id="pop" role="dialog" aria-label="Similar characters" hidden></div></div>
 <div id="hint" hidden><button id="start">Example page. Start my own</button></div>
 <aside aria-label="Translation">
  <div id="load">Getting the dictionary ready. You can start writing now.<progress id="prog" max="1" value="0"></progress></div>
- <div id="empty" hidden><p>Write one character per square.</p><p>Readings and meanings appear under your writing as you go.</p><p>If a square is read as the wrong script, tap its corner switch: 漢 kanji, あ hiragana, ア katakana.</p></div>
+ <div id="empty" hidden><p>Write one character per square.</p><p>Readings and meanings appear under your writing as you go.</p><p>Read wrong? The arrow in a square’s left corner lists similar characters. The right corner fixes the script: 漢 kanji, あ hiragana, ア katakana.</p></div>
  <div id="out" aria-live="polite"></div>
  <button id="sent" hidden></button><p id="msg" hidden></p>
 </aside>
@@ -125,7 +132,7 @@ dialog input[type=checkbox]{width:28px;height:28px;accent-color:var(--red)}
 <dialog id="dMore" aria-label="Options"><h2>Options</h2>
  <div class="row"><span>Square size</span><div class="seg" id="size"><button data-n="1.35">Small</button><button data-n="1">Medium</button><button data-n=".7">Large</button></div></div>
  <label class="row" for="roma"><span>Show romaji</span><input type="checkbox" id="roma" checked></label>
- <p class="row" style="margin:0"><span>The small switch in each square<br><span class="hint">Tap it to step through automatic, 漢 kanji, あ hiragana and ア katakana. Red means you fixed it.</span></span></p>
+ <p class="row" style="margin:0"><span>Buttons in each square<br><span class="hint">Right corner: step through automatic, 漢 kanji, あ hiragana and ア katakana. Left corner: pick a similar-looking character. Red means you set it.</span></span></p>
  <label class="row" for="finger"><span>Write with a finger<br><span class="hint">Off: fingers scroll, only Apple Pencil writes</span></span><input type="checkbox" id="finger" checked></label>
  <div class="row"><button id="copy">Copy text and translation</button></div>
  <div class="row"><button id="clear" style="color:var(--red)">Clear this page</button></div>

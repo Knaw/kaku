@@ -11,7 +11,8 @@ After the first full load it opens and reads handwriting offline.
 
 ## Using it
 
-- Each square has a small switch in its corner. Outlined means the reader decides and shows what it read; tap to fix the square to 漢 kanji, あ hiragana or ア katakana.
+- The arrow in a square's left corner lists similar-looking characters. Tap one to use it instead of the automatic reading.
+- The switch in the right corner sets the script. Outlined means the reader decides and shows what it read; tap to fix the square to 漢 kanji, あ hiragana or ア katakana.
 - Romaji appears under each word. Turn it off in Options.
 
 ## What runs where

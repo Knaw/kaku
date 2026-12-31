@@ -17,12 +17,12 @@ const blank = () => ({ id: 'p' + Date.now().toString(36) + Math.random().toStrin
 const used = p => Object.keys(p.cells).length + Object.keys(p.force).length > 0;
 let saveT = 0;
 function save(now) { clearTimeout(saveT); const p = page; if (p.sample) return; const go = () => { p.t = Date.now(); pages.set(p.id, p); Store.save(pack(p)); }; if (now) go(); else saveT = setTimeout(go, 700); }
-function show(p) { if (page && saveT) { clearTimeout(saveT); saveT = 0; if (!page.sample && used(page)) save(true); } page = p; past = []; future = []; focus = 0; pick = null; result = null; for (const k in p.tr) Translate.put(k, p.tr[k]); pref.set('page', p.sample ? '' : p.id); $('hint').hidden = !p.sample; $('ttl').textContent = p.sample ? 'Example' : title(p); paper.scrollTop = 0; layout(); read(); }
+function show(p) { if (page && saveT) { clearTimeout(saveT); saveT = 0; if (!page.sample && used(page)) save(true); } closePop(); page = p; past = []; future = []; focus = 0; pick = null; result = null; for (const k in p.tr) Translate.put(k, p.tr[k]); pref.set('page', p.sample ? '' : p.id); $('hint').hidden = !p.sample; $('ttl').textContent = p.sample ? 'Example' : title(p); paper.scrollTop = 0; layout(); read(); }
 const title = p => p.text ? p.text.split('\n')[0].slice(0, 24) : 'New page';
 const snap = () => ({ cells: page.cells, force: page.force }), restore = s => { page.cells = s.cells; page.force = s.force; };
 function own() { if (page.sample) { const n = { ...page, ...blank(), cols: page.cols, cells: page.cells, force: page.force }; delete n.sample; page = n; $('hint').hidden = true; } } // changing the example makes it your page
 function change(cells, force = page.force) { own(); past.push(snap()); if (past.length > 200) past.shift(); future = []; page.cells = cells; page.force = force; after(); }
-function after() { save(); layout(); read(); }
+function after() { closePop(); save(); layout(); read(); }
 
 /* ---------- drawing ---------- */
 let cell = 90, X0 = 16, dpr = 1, rows = 1, live = null, col = {};
@@ -58,8 +58,8 @@ function draw() {
     cx.setLineDash([]); cx.strokeStyle = col.Rule; cx.beginPath(); cx.rect(X0 + .5, y + .5, page.cols * cell - 1, cell);
     for (let c = 1; c < page.cols; c++) { cx.moveTo(X0 + c * cell + .5, y); cx.lineTo(X0 + c * cell + .5, y + cell); } cx.stroke();
   }
-  for (let r = a; r <= b; r++) for (let c = 0; c < page.cols; c++) tag(r, c, top);
-  if (pick) { const [r, c] = keyRC(pick); cx.strokeStyle = col.Red; cx.lineWidth = 3; cx.strokeRect(X0 + c * cell + 1.5, 8 + r * H - top + 1.5, cell - 3, cell - 2); }
+  for (let r = a; r <= b; r++) for (let c = 0; c < page.cols; c++) { tag(r, c, top); if (page.cells[r + ',' + c]) altTag(r + ',' + c, r, c, top); }
+  if (popK || pick) { const [r, c] = keyRC(popK || pick); cx.strokeStyle = col.Red; cx.lineWidth = 3; cx.strokeRect(X0 + c * cell + 1.5, 8 + r * H - top + 1.5, cell - 3, cell - 2); }
   pen();
   for (const k in page.cells) { const [r, c] = keyRC(k); if (r < a - 1 || r > b + 1) continue; for (const s of page.cells[k].s) ink(s, X0 + c * cell, 8 + r * H - top, cell); }
   if (live) ink(live.map(p => [p[0], p[1] - top]), 0, 0, 1);
@@ -79,7 +79,33 @@ function tag(r, c, top) {
   if (f) { cx.fillStyle = col.Red; cx.fill(); } else { cx.strokeStyle = col.Rule; cx.stroke(); }
   cx.fillStyle = f ? col.Paper : col.Soft; cx.font = `${f ? 700 : 400} ${Math.round(s * .62)}px "Hiragino Sans","Noto Sans CJK JP","Noto Sans JP",sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(g, x + s / 2, y + s * .53);
 }
-function tagAt([x, y]) { if (!tagsFit()) return null; const c = Math.floor((x - X0) / cell), r = Math.floor((y - 8) / rowH()); if (c < 0 || c >= page.cols || r < 0 || r >= rows) return null; const dx = X0 + (c + 1) * cell - x, dy = 8 + r * rowH() + cell - y, s = tagSize() + 12; return dx <= s && dy <= s && dy >= -6 ? r + ',' + c : null; }
+// Second button, in squares with writing: opens the look-alikes. Solid red once a character has been picked by hand.
+function altTag(k, r, c, top) {
+  if (!tagsFit()) return;
+  const s = tagSize(), x = X0 + c * cell + 4, y = 8 + r * rowH() + cell - s - 4 - top, on = !!page.cells[k].lock;
+  cx.setLineDash([]); cx.lineWidth = 1; cx.beginPath(); cx.roundRect(x + .5, y + .5, s - 1, s - 1, s * .28);
+  if (on) { cx.fillStyle = col.Red; cx.fill(); } else { cx.strokeStyle = col.Rule; cx.stroke(); }
+  cx.strokeStyle = on ? col.Paper : col.Soft; cx.lineWidth = Math.max(1.6, s * .085); cx.lineCap = cx.lineJoin = 'round'; cx.beginPath(); cx.moveTo(x + s * .3, y + s * .42); cx.lineTo(x + s * .5, y + s * .62); cx.lineTo(x + s * .7, y + s * .42); cx.stroke();
+}
+function altAt([x, y]) { if (!tagsFit()) return null; const c = Math.floor((x - X0) / cell), r = Math.floor((y - 8) / rowH()), k = r + ',' + c; if (!page.cells[k]) return null; const dx = x - X0 - c * cell, dy = 8 + r * rowH() + cell - y, s = Math.min(tagSize() + 12, cell / 2 - 2); return dx <= s && dy <= s && dy >= -6 ? k : null; }
+let popK = null;
+function closePop() { if (!popK) return; popK = null; $('pop').hidden = true; draw(); }
+function openPop(k) {
+  if (popK === k) return closePop();
+  const p = result?.find(p => p.keys.includes(k)); if (!p) return;
+  const i = p.keys.indexOf(k), now = [...p.text][i], lk = page.cells[k].lock, box = $('pop');
+  popK = k;
+  box.innerHTML = `<p>Looks like</p>${[...new Set([now, ...p.alts[i]])].slice(0, 12).map(c => `<button lang="ja" data-c="${esc(c)}" aria-pressed="${c === now}">${esc(c)}</button>`).join('')}${lk ? '<button class="auto" data-auto>Go back to automatic</button>' : ''}`;
+  box.hidden = false;
+  const [r, c] = keyRC(k), w = paper.clientWidth, h = paper.clientHeight, top = 8 + r * rowH() - paper.scrollTop, bw = box.offsetWidth, bh = box.offsetHeight;
+  const below = top + cell + 6, y = below + bh <= h - 6 ? below : top - bh - 6 >= 6 ? top - bh - 6 : Math.max(6, h - bh - 6);
+  box.style.left = Math.max(8, Math.min(w - bw - 8, X0 + c * cell)) + 'px'; box.style.top = y + 'px';
+  draw();
+}
+$('pop').addEventListener('click', e => { const b = e.target.closest('button'), k = popK; if (!b || !k) return; closePop(); if ('auto' in b.dataset) { active = k; change({ ...page.cells, [k]: { ...page.cells[k], lock: '' } }); read(0); } else lock(b.dataset.c, k); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closePop(); });
+document.addEventListener('pointerdown', e => { if (popK && !paper.contains(e.target) && !$('pop').contains(e.target)) closePop(); });
+function tagAt([x, y]) { if (!tagsFit()) return null; const c = Math.floor((x - X0) / cell), r = Math.floor((y - 8) / rowH()); if (c < 0 || c >= page.cols || r < 0 || r >= rows) return null; const dx = X0 + (c + 1) * cell - x, dy = 8 + r * rowH() + cell - y, s = Math.min(tagSize() + 12, cell / 2 - 2); return dx <= s && dy <= s && dy >= -6 ? r + ',' + c : null; }
 function setForce(k, f) { const force = { ...page.force }; if (f) force[k] = f; else delete force[k]; const o = page.cells[k], cells = o?.lock && f && kindOf(o.lock) !== f ? { ...page.cells, [k]: { ...o, lock: '' } } : page.cells; if (o) active = k; change(cells, force); }
 const cycle = k => setForce(k, NEXT[page.force[k] || '']);
 
@@ -118,7 +144,7 @@ paper.addEventListener('pointerdown', e => {
     if (!finger || touches.size > 1) { if (ptr?.type === 'touch') { ptr = null; live = null; draw(); } if (ptr) return; scroll = { id: e.pointerId, y: e.clientY, from: e.clientY, x: e.clientX, tap: touches.size === 1 }; try { paper.setPointerCapture(e.pointerId); } catch { } return; }
   }
   if (ptr) return;
-  const pt = at(e); scroll = null; ptr = { id: e.pointerId, type: e.pointerType, t: Date.now(), from: pt, far: 0, tag: lastCell && Date.now() - lastCell.t < 600 ? null : tagAt(pt) }; // a dot right after a stroke is ink, not a tap try { paper.setPointerCapture(e.pointerId); } catch { }
+  const pt = at(e); scroll = null; ptr = { id: e.pointerId, type: e.pointerType, t: Date.now(), from: pt, far: 0, ...(lastCell && Date.now() - lastCell.t < 600 ? {} : { tag: tagAt(pt), alt: altAt(pt) }), shut: !!popK }; // a dot right after a stroke is ink, not a tap try { paper.setPointerCapture(e.pointerId); } catch { }
   clearTimeout(readT);
   if (tool === 'era' || e.buttons === 32) { ptr.era = true; erase(at(e)); } else { live = [at(e)]; pen(); }
 });
@@ -132,10 +158,11 @@ paper.addEventListener('pointermove', e => {
 });
 function up(e) {
   touches.delete(e.pointerId);
-  if (scroll && e.pointerId === scroll.id) { const s = scroll; scroll = null; if (s.tap && !finger && e.type === 'pointerup') { const g = tagAt(at(e)); if (g) { cycle(g); return; } const [x, y] = at(e), k = rowOf(y) + ',' + clampC(Math.floor((x - X0) / cell)); if (page.cells[k]) choose(k); } return; }
+  if (scroll && e.pointerId === scroll.id) { const s = scroll; scroll = null; if (s.tap && !finger && e.type === 'pointerup') { const q = at(e), al = altAt(q), g = tagAt(q); if (al) { openPop(al); return; } if (popK) { closePop(); if (!g) return; } if (g) { cycle(g); return; } const [x, y] = at(e), k = rowOf(y) + ',' + clampC(Math.floor((x - X0) / cell)); if (page.cells[k]) choose(k); } return; }
   if (!ptr || e.pointerId !== ptr.id) return;
-  const era = ptr.era, tapped = ptr.tag && ptr.far < 6 && Date.now() - ptr.t < 500 && e.type === 'pointerup' && !erased ? ptr.tag : null; ptr = null;
-  if (tapped) { live = null; cycle(tapped); return; }
+  const era = ptr.era, tap = ptr.far < 6 && Date.now() - ptr.t < 500 && e.type === 'pointerup' && !erased, { tag: tg, alt: al, shut } = ptr; ptr = null;
+  if (tap && (tg || al || shut)) { live = null; if (al) openPop(al); else { closePop(); if (tg) cycle(tg); } draw(); if (!tg) read(0); return; } // a tap outside the open tray only closes it
+  if (shut) closePop();
   if (e.type === 'pointercancel' && !era) { live = null; draw(); read(); return; }
   if (era) { if (erased) { own(); past.push(erased); erased = null; future = []; pick = null; after(); } else read(); } else endStroke();
 }
@@ -143,7 +170,7 @@ paper.addEventListener('pointerup', up); paper.addEventListener('pointercancel',
 for (const t of ['touchstart', 'touchmove']) paper.addEventListener(t, e => e.preventDefault(), { passive: false }); // stops Safari zoom, selection and Pencil scrolling
 for (const t of ['gesturestart', 'dblclick']) document.addEventListener(t, e => e.preventDefault());
 paper.addEventListener('contextmenu', e => e.preventDefault());
-paper.addEventListener('scroll', () => draw());
+paper.addEventListener('scroll', () => { closePop(); draw(); });
 
 /* ---------- reading the ink ---------- */
 let worker = null, up2 = false, readT = 0, job = 0, sent = new Set, result = null, paras = [], focus = 0, pick = null, waiting = false, again = false;
@@ -208,7 +235,7 @@ function panel() {
   sentUI();
 }
 function choose(k) { pick = pick === k ? null : k; active = null; const i = result?.findIndex(p => p.keys.includes(k)); if (i >= 0) focus = i; panel(); draw(); }
-function lock(c) { const o = page.cells[pick]; if (o && c) { const k = pick; pick = null; active = k; const f = { ...page.force }; if (f[k] && kindOf(c) !== f[k]) delete f[k]; change({ ...page.cells, [k]: { ...o, lock: c } }, f); read(0); } }
+function lock(c, k = pick) { const o = page.cells[k]; if (o && c) { pick = null; active = k; const f = { ...page.force }; if (f[k] && kindOf(c) !== f[k]) delete f[k]; change({ ...page.cells, [k]: { ...o, lock: c } }, f); read(0); } }
 $('out').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.f) { focus = +b.dataset.f; active = pick = null; panel(); const [r] = keyRC(result[focus].keys[0]); paper.scrollTo({ top: Math.max(0, r * rowH() - 8) }); draw(); }
@@ -266,7 +293,7 @@ function list() {
 $('pages').onclick = () => { if (saveT && used(page)) save(true); list(); $('dPages').showModal(); };
 $('list').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.o) { $('dPages').close(); show(pages.get(b.dataset.o)); } else if (b.textContent === 'Delete') b.textContent = 'Really delete?'; else { const p = pages.get(b.dataset.d); clearTimeout(saveT); saveT = 0; const d = { ...p, cells: {}, force: {}, text: '', tr: {}, del: true, t: Date.now() }; pages.set(p.id, d); Store.save(pack(d)); if (page.id === p.id) { page = null; show(blank()); } list(); } };
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
-new ResizeObserver(() => { layout(); notes(); }).observe(paper);
+new ResizeObserver(() => { closePop(); layout(); notes(); }).observe(paper);
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change', layout); new MutationObserver(layout).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 document.addEventListener('visibilitychange', () => { if (document.hidden && page && saveT && used(page)) save(true); });
 
