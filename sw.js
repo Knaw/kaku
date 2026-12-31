@@ -1,14 +1,15 @@
 // Keeps the whole app on the device so it opens and reads handwriting offline.
 // Run stamp.py after changing any file: it updates the version and the fingerprints below.
-const V = 'kaku-5';
+const V = 'kaku-6';
 const FILES = {
-  "index.html": "3c66c506c813dd27",
+  "index.html": "500c217af52b0e66",
   "manifest.webmanifest": "0ed88b6e099d8ec4",
-  "app.js": "04547d0c088e0127",
+  "app.js": "1a520f518b5d738e",
   "engine.js": "05704f686aedaa76",
+  "phrases.js": "1661f340b98601de",
   "reader.js": "13336ed80a040015",
   "recog.js": "95160a778b59ae06",
-  "store.js": "404d8f6b4f6f6f37",
+  "store.js": "ee01d89f60d6f879",
   "translate.js": "9fcb664f6509b51a",
   "worker.js": "54f40db085fee8c0",
   "data/kanji.json": "dbb646814b64fd60",

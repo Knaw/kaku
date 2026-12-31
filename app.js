@@ -231,8 +231,17 @@ function sentence(p) { // the block above the word-by-word breakdown
   if (!multi(p)) return '';
   const en = Translate.get(p.text); if (en) return `<p class="en">${esc(en)}</p>`;
   if (!sentOn && sentOK) return `<button class="ask" data-sent>Translate the whole sentence<small>Sends the recognised text to ${Translate.service} as you write</small></button>`;
-  const rough = p.words.filter(w => w.type === 'word' || w.type === 'char' || w.type === 'num').map(meaning).filter(Boolean).map(g => g.split(';')[0]).join(' · ');
-  return `<p class="en wait">${sentOK && !sentBad ? 'Translating…' : ''}<small>${esc(rough)}</small></p>`; // rough word order until the sentence arrives, or while offline
+  return `<p class="en wait">${sentOK && !sentBad ? 'Translating…' : ''}<small>${esc(rough(p))}</small></p>`; // rough word order until the sentence arrives, or while offline
+}
+function rough(p) { return p.words.filter(w => w.type === 'word' || w.type === 'char' || w.type === 'num').map(meaning).filter(Boolean).map(g => g.split(';')[0]).join(' · '); }
+function keep(p) { // save this phrase, and practise the saved ones
+  const n = Phrases.count(), d = Phrases.due(), can = p.words.some(w => w.type === 'word' || w.type === 'char' || w.type === 'particle' && w.surf.length > 3), sv = Phrases.has(p.text);
+  return can || n ? `<div class="keep">${can ? sv ? '<button data-cards="list" class="kept">Saved</button>' : '<button data-save>Save phrase</button>' : ''}${n ? `<button data-cards="">Flashcards${d ? `<small>${d} ready</small>` : ''}</button>` : ''}</div>` : '';
+}
+async function savePhrase() {
+  const p = result?.[focus]; if (!p) return; const en = multi(p) ? Translate.get(p.text) : p.words.filter(w => w.type !== 'punct').map(w => w.gloss)[0];
+  const ok = await Phrases.add({ jp: p.text, kana: p.words.map(w => w.read || w.surf).join(''), rom: p.words.map(w => w.rom).filter(Boolean).join(' '), en: en || rough(p) || p.text, rough: !en });
+  if (!ok) say('This browser isn’t letting Kaku save. The phrase will be lost when you close it.');
 }
 function notes() {
   if (!result) { $('notes').innerHTML = ''; return; }
@@ -251,7 +260,7 @@ function panel() {
     if (!on) return `<section><button class="jp" lang="ja" data-f="${i}">${esc(p.text)}</button>${en ? `<p class="en">${esc(en)}</p>` : ''}</section>`;
     let h = `<section class="on"><div class="jp" lang="ja">${[...p.text].map((c, j) => `<button data-k="${p.keys[j]}" aria-expanded="${j === box}" aria-label="${esc(c)}, change">${esc(c)}</button>`).join('')}</div>`;
     if (romOn) h += `<p class="ro">${esc(p.words.map(w => w.rom).filter(Boolean).join(' '))}</p>`;
-    h += sentence(p);
+    h += sentence(p) + keep(p);
     if (box >= 0) h += `<div class="alts"><p>Read this square as</p><div class="kinds">${[['', 'Auto'], ...Object.entries(KIND).map(([a, b]) => [a, b[1]])].map(([a, b]) => `<button data-s="${a}" aria-pressed="${(page.force[pick] || '') === a}">${b}</button>`).join('')}</div><p>Or pick the right character</p>${[...new Set([[...p.text][box], ...p.alts[box]])].slice(0, 10).map(c => `<button lang="ja" data-a="${esc(c)}" aria-pressed="${c === [...p.text][box]}">${esc(c)}</button>`).join('')}<input id="typed" lang="ja" aria-label="Type the character" placeholder="Type it" autocomplete="off"><button class="txt" data-x>Clear square</button></div>`;
     h += '<dl>' + p.words.filter(w => w.type !== 'punct' && w.type !== 'num' && (w.gloss || w.read)).map(w => {
       const more = [w.base && `from ${w.base}`, w.form].filter(Boolean).join(' · ');
@@ -265,6 +274,8 @@ function lock(c, k = pick) { const o = page.cells[k]; if (o && c) { pick = null;
 $('out').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if ('sent' in b.dataset) { $('sent').click(); return; }
+  if ('save' in b.dataset) { savePhrase(); return; }
+  if ('cards' in b.dataset) { Phrases.open(b.dataset.cards); return; }
   if (b.dataset.f) { focus = +b.dataset.f; active = pick = null; panel(); const [r] = keyRC(result[focus].keys[0]); paper.scrollTo({ top: Math.max(0, r * rowH() - 8) }); draw(); }
   else if ('s' in b.dataset) { const k = pick; setForce(k, b.dataset.s); pick = k; draw(); }
   else if (b.dataset.k) choose(b.dataset.k); else if (b.dataset.a) lock(b.dataset.a);
@@ -280,12 +291,12 @@ function say(t) { $('msg').hidden = !t; $('msg').textContent = t || ''; }
 function sentUI() { const b = $('sent'); b.hidden = !sentOK || !sentOn || !up2 || !result?.length; b.innerHTML = `Turn off sentence translation<small>Recognised text goes to ${Translate.service} for this</small>`; }
 function sentences(wait = Translate.wait) {
   clearTimeout(sentT); if (!sentOn || !sentOK || !result?.length) return;
-  const l = result.filter(multi).map(p => p.text).filter(t => Translate.get(t) === undefined);
+  const l = [...new Set([...result.filter(multi).map(p => p.text), ...Phrases.missing()])].filter(t => Translate.get(t) === undefined);
   const keep = {}; for (const p of result) { const v = Translate.get(p.text); if (v) keep[p.text] = v; } if (JSON.stringify(keep) !== JSON.stringify(page.tr)) { page.tr = keep; if (Object.keys(page.cells).length && Object.keys(keep).length) save(); }
   if (!l.length) return;
   sentT = setTimeout(async () => {
     if (sentBusy || ptr) { sentences(500); return; } sentBusy = true;
-    try { await Translate.run(l); say(''); sentBusy = sentBad = false; panel(); sentences(0); }
+    try { await Translate.run(l); say(''); sentBusy = sentBad = false; Phrases.fill(); panel(); sentences(0); }
     catch (e) { sentBusy = false; sentBad = true; if (e.code === 'not_granted') { sentOn = false; pref.set('sent', false); say('Sentence translation needs your permission. Words still work.'); panel(); } else { say(navigator.onLine === false ? 'Offline: sentences will be translated when you’re back online.' : e.code === 'rate_limited' ? 'The translation limit was reached for now. The words below still work.' : 'Couldn’t reach the translator. Trying again shortly.'); panel(); sentences(e.code === 'rate_limited' ? Translate.pause + 1000 : 9000); } }
   }, wait);
 }
@@ -295,6 +306,7 @@ addEventListener('online', () => sentences(0));
 /* ---------- controls ---------- */
 function setTool(t) { tool = t; $('pen').ariaPressed = t === 'pen'; $('era').ariaPressed = t === 'era'; }
 $('pen').onclick = () => setTool('pen'); $('era').onclick = () => setTool(tool === 'era' ? 'pen' : 'era');
+$('cards').onclick = () => Phrases.open();
 $('undo').onclick = () => { if (past.length) { future.push(snap()); restore(past.pop()); pick = null; lastCell = null; after(); } };
 $('redo').onclick = () => { if (future.length) { past.push(snap()); restore(future.pop()); pick = null; after(); } };
 addEventListener('keydown', e => { if (e.target.matches('input')) return; if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); $(e.shiftKey ? 'redo' : 'undo').click(); } });
@@ -337,6 +349,7 @@ function example(strokes) { // drawn from the stroke templates, one square per c
   let r = 0; for (const line of ['今日は友達と', '寿司を食べたい']) { let c = 0; for (const h of line) { if (c >= cols) { c = 0; r++; } cells[r + ',' + c++] = { v: vno++, lock: '', s: by.get(h).split(' ').map(q => { const p = []; for (let i = 0; i < q.length; i += 2) p.push([.1 + u(q[i]) * .8, .1 + u(q[i + 1]) * .8]); return p; }) }; } r += 1; }
   return { id: 'example', sample: true, t: 0, cols, cells, force: {}, tr: { '今日は友達と寿司を食べたい': 'Today I want to eat sushi with a friend', '今日は友達と': 'Today, with a friend', '寿司を食べたい': 'I want to eat sushi' }, text: '' };
 }
+Phrases.start(() => { const d = Phrases.due(); $('cn').hidden = !d; $('cn').textContent = d > 99 ? '99+' : d; $('cards').ariaLabel = d ? `Flashcards, ${d} ready` : 'Flashcards'; if (result) panel(); });
 (async () => {
   for (const o of await Store.local()) pages.set(o.id, unpack(o));
   const last = pages.get(pref.get('page', '')), any = [...pages.values()].filter(p => !p.del).sort((a, b) => b.t - a.t)[0];
