@@ -185,7 +185,7 @@ function read(wait = 260) {
   clearTimeout(readT);
   readT = setTimeout(() => {
     if (!up2 || ptr) return; if (waiting) { again = true; return; }
-    paras = runs(); if (active) { const i = paras.findIndex(p => p.includes(active)); if (i >= 0) focus = i; } focus = Math.max(0, Math.min(focus, paras.length - 1));
+    paras = runs();
     waiting = true;
     worker.postMessage({ job: ++job, paras: paras.map(p => p.map(k => { const c = page.cells[k], s = sent.has(c.v) ? undefined : c.s; sent.add(c.v); return { v: c.v, s, lock: c.lock, only: page.force[k] }; })) });
     worker.ctx = { id: page.id, paras };
@@ -195,7 +195,8 @@ function got({ data: m }) {
   if (m.type === 'ready') { up2 = true; $('load').hidden = true; read(0); return; }
   waiting = false; if (again) { again = false; read(0); }
   const ctx = worker.ctx; if (ctx.id !== page.id) return;
-  result = m.paras.map((p, i) => ({ ...p, keys: ctx.paras[i] }));
+  result = whole(m.paras.map((p, i) => ({ ...p, keys: ctx.paras[i] })));
+  if (active) { const i = result.findIndex(p => p.keys.includes(active)); if (i >= 0) focus = i; } focus = Math.max(0, Math.min(focus, result.length - 1));
   seenKind = {}; for (const p of result) [...p.text].forEach((c, i) => seenKind[p.keys[i]] = kindOf(c)); draw();
   if (!page.sample) { const t = result.map(p => p.text).join('\n'); if (t !== page.text) { page.text = t; $('ttl').textContent = title(page); if (used(page)) save(); } }
   notes(); panel(); sentences();
@@ -207,6 +208,31 @@ function meaning(w) {
   const f = (w.form || '').replace(/^polite, |, polite$|^polite$|^stem$|^-te form$|^adverb: -ly$/g, ''); if (!f) return w.gloss;
   const v = w.gloss.split(';')[0], m = f.match(/^(want to|don’t want to|wanted to|didn’t want to|let’s|must|can|please don’t|don’t have to|easy to|hard to|please|may|must not)$/);
   return m && v.startsWith('to ') ? f + ' ' + v.slice(3) : `${v} (${f})`;
+}
+// A sentence often runs on past a gap or a line end. Join the pieces when the first one clearly isn't finished
+// (ends in は, を, と, a -te form…) or the next one opens with a particle.
+const LINK = new Set('は が を に で と の も へ や から まで より には では とは のは だけ お ご'.split(' ')), OPEN = new Set('は が を に で と の も へ から まで より には では です でした ですか でしょう'.split(' '));
+function whole(list) {
+  const out = [];
+  for (const p of list) {
+    const q = out[out.length - 1];
+    if (q && p.words.length) {
+      const [r0] = keyRC(q.keys[q.keys.length - 1]), [r1] = keyRC(p.keys[0]), a = q.words[q.words.length - 1], b = p.words[0];
+      if (r1 - r0 <= 1 && a && a.type !== 'punct' && (LINK.has(a.surf) || /^(-te form|stem|while|if|if \/ when|and|adverb: -ly)$/.test(a.form) || OPEN.has(b.surf))) {
+        const n = q.keys.length; out[out.length - 1] = { text: q.text + p.text, keys: [...q.keys, ...p.keys], alts: [...q.alts, ...p.alts], words: [...q.words, ...p.words.map(w => ({ ...w, i: w.i + n }))] }; continue;
+      }
+    }
+    out.push(p);
+  }
+  return out;
+}
+const multi = p => p.words.filter(w => w.type !== 'punct').length > 1; // one word needs no sentence translation
+function sentence(p) { // the block above the word-by-word breakdown
+  if (!multi(p)) return '';
+  const en = Translate.get(p.text); if (en) return `<p class="en">${esc(en)}</p>`;
+  if (!sentOn && sentOK) return `<button class="ask" data-sent>Translate the whole sentence<small>Sends the recognised text to ${Translate.service} as you write</small></button>`;
+  const rough = p.words.filter(w => w.type === 'word' || w.type === 'char' || w.type === 'num').map(meaning).filter(Boolean).map(g => g.split(';')[0]).join(' · ');
+  return `<p class="en wait">${sentOK && !sentBad ? 'Translating…' : ''}<small>${esc(rough)}</small></p>`; // rough word order until the sentence arrives, or while offline
 }
 function notes() {
   if (!result) { $('notes').innerHTML = ''; return; }
@@ -221,11 +247,11 @@ function notes() {
 function panel() {
   const none = !result || !result.length; $('empty').hidden = !(none && up2);
   $('out').innerHTML = none ? '' : result.map((p, i) => {
-    const on = i === focus, en = Translate.get(p.text), box = on && pick && p.keys.includes(pick) ? p.keys.indexOf(pick) : -1;
+    const on = i === focus, en = multi(p) && Translate.get(p.text), box = on && pick && p.keys.includes(pick) ? p.keys.indexOf(pick) : -1;
     if (!on) return `<section><button class="jp" lang="ja" data-f="${i}">${esc(p.text)}</button>${en ? `<p class="en">${esc(en)}</p>` : ''}</section>`;
     let h = `<section class="on"><div class="jp" lang="ja">${[...p.text].map((c, j) => `<button data-k="${p.keys[j]}" aria-expanded="${j === box}" aria-label="${esc(c)}, change">${esc(c)}</button>`).join('')}</div>`;
     if (romOn) h += `<p class="ro">${esc(p.words.map(w => w.rom).filter(Boolean).join(' '))}</p>`;
-    if (en) h += `<p class="en">${esc(en)}</p>`; else if (sentOn && p.text.length > 1) h += `<p class="en wait">…</p>`;
+    h += sentence(p);
     if (box >= 0) h += `<div class="alts"><p>Read this square as</p><div class="kinds">${[['', 'Auto'], ...Object.entries(KIND).map(([a, b]) => [a, b[1]])].map(([a, b]) => `<button data-s="${a}" aria-pressed="${(page.force[pick] || '') === a}">${b}</button>`).join('')}</div><p>Or pick the right character</p>${[...new Set([[...p.text][box], ...p.alts[box]])].slice(0, 10).map(c => `<button lang="ja" data-a="${esc(c)}" aria-pressed="${c === [...p.text][box]}">${esc(c)}</button>`).join('')}<input id="typed" lang="ja" aria-label="Type the character" placeholder="Type it" autocomplete="off"><button class="txt" data-x>Clear square</button></div>`;
     h += '<dl>' + p.words.filter(w => w.type !== 'punct' && w.type !== 'num' && (w.gloss || w.read)).map(w => {
       const more = [w.base && `from ${w.base}`, w.form].filter(Boolean).join(' · ');
@@ -238,6 +264,7 @@ function choose(k) { pick = pick === k ? null : k; active = null; const i = resu
 function lock(c, k = pick) { const o = page.cells[k]; if (o && c) { pick = null; active = k; const f = { ...page.force }; if (f[k] && kindOf(c) !== f[k]) delete f[k]; change({ ...page.cells, [k]: { ...o, lock: c } }, f); read(0); } }
 $('out').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  if ('sent' in b.dataset) { $('sent').click(); return; }
   if (b.dataset.f) { focus = +b.dataset.f; active = pick = null; panel(); const [r] = keyRC(result[focus].keys[0]); paper.scrollTo({ top: Math.max(0, r * rowH() - 8) }); draw(); }
   else if ('s' in b.dataset) { const k = pick; setForce(k, b.dataset.s); pick = k; draw(); }
   else if (b.dataset.k) choose(b.dataset.k); else if (b.dataset.a) lock(b.dataset.a);
@@ -247,19 +274,19 @@ $('out').addEventListener('keydown', e => { if (e.target.id === 'typed' && e.key
 $('out').addEventListener('change', e => { if (e.target.id === 'typed') lock([...e.target.value.trim()][0]); });
 
 /* ---------- whole sentences ---------- */
-let sentOn = pref.get('sent', false), sentOK = false, sentT = 0, sentBusy = false;
+let sentOn = pref.get('sent', true), sentOK = false, sentBad = false, sentT = 0, sentBusy = false;
 Translate.ready.then(ok => { sentOK = ok; sentUI(); sentences(); });
 function say(t) { $('msg').hidden = !t; $('msg').textContent = t || ''; }
-function sentUI() { const b = $('sent'); b.hidden = !sentOK || !up2 || !result?.length; b.innerHTML = sentOn ? `Stop sentence translation` : `Translate whole sentences<small>Sends the recognised text to ${Translate.service} as you write</small>`; }
-function sentences(wait = 900) {
+function sentUI() { const b = $('sent'); b.hidden = !sentOK || !sentOn || !up2 || !result?.length; b.innerHTML = `Turn off sentence translation<small>Recognised text goes to ${Translate.service} for this</small>`; }
+function sentences(wait = Translate.wait) {
   clearTimeout(sentT); if (!sentOn || !sentOK || !result?.length) return;
-  const l = result.map(p => p.text).filter(t => [...t].filter(c => !'。、！？'.includes(c)).length > 1 && Translate.get(t) === undefined);
+  const l = result.filter(multi).map(p => p.text).filter(t => Translate.get(t) === undefined);
   const keep = {}; for (const p of result) { const v = Translate.get(p.text); if (v) keep[p.text] = v; } if (JSON.stringify(keep) !== JSON.stringify(page.tr)) { page.tr = keep; if (Object.keys(page.cells).length && Object.keys(keep).length) save(); }
   if (!l.length) return;
   sentT = setTimeout(async () => {
     if (sentBusy || ptr) { sentences(500); return; } sentBusy = true;
-    try { await Translate.run(l); say(''); sentBusy = false; panel(); sentences(0); }
-    catch (e) { sentBusy = false; if (e.code === 'not_granted') { sentOn = false; pref.set('sent', false); say('Sentence translation needs your permission. Words still work.'); panel(); } else { say(navigator.onLine === false ? 'Offline: sentences will be translated when you’re back online.' : e.code === 'rate_limited' ? 'The translation limit was reached. Trying again in a minute.' : 'Couldn’t reach the translator. Trying again shortly.'); sentences(e.code === 'rate_limited' ? 61000 : 9000); } }
+    try { await Translate.run(l); say(''); sentBusy = sentBad = false; panel(); sentences(0); }
+    catch (e) { sentBusy = false; sentBad = true; if (e.code === 'not_granted') { sentOn = false; pref.set('sent', false); say('Sentence translation needs your permission. Words still work.'); panel(); } else { say(navigator.onLine === false ? 'Offline: sentences will be translated when you’re back online.' : e.code === 'rate_limited' ? 'The translation limit was reached for now. The words below still work.' : 'Couldn’t reach the translator. Trying again shortly.'); panel(); sentences(e.code === 'rate_limited' ? Translate.pause + 1000 : 9000); } }
   }, wait);
 }
 $('sent').onclick = () => { sentOn = !sentOn; pref.set('sent', sentOn); say(''); clearTimeout(sentT); panel(); sentences(0); };

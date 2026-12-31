@@ -18,7 +18,7 @@ After the first full load it opens and reads handwriting offline.
 ## What runs where
 
 - Handwriting recognition, readings and word meanings: on the iPad.
-- Whole-sentence translation: off until you turn it on. It then sends the recognised text to MyMemory (mymemory.translated.net), which is free and has a daily limit. To use another service, change `viaWeb` in `translate.js`.
+- Whole-sentence translation: on unless you turn it off in the side panel. It sends the recognised text to MyMemory (mymemory.translated.net), which is free and has a daily limit. To use another service, change `viaWeb` in `translate.js`.
 - Pages: stored in the app on that iPad only. Removing the app removes them.
 
 ## Files

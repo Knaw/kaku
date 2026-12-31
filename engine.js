@@ -186,7 +186,7 @@
     o.read = o.read.replace('下さい', 'ください').replace(/方$/, 'かた');
     if (o.read === t.surf) o.read = '';
     o.dict = w[0]; o.senses = w[4].split('|'); o.gloss = short(o.senses[0]) || o.senses[0]; o.form = t.cl ? FORMS[t.cl][t.suf] : '';
-    if (t.cl || w[0] !== t.surf) o.base = w[0];
+    if (w[0] !== t.surf) o.base = w[0];
     if (t.kind === 2 || w[0] === t.surf) { // same spelling, other words
       for (const en of IX.get(t.cl ? t.stem : t.surf) || []) if (en[0] !== t.e && en[2] === t.cl && o.also.length < 3 && en[0] < 30000) { const g = short(W[en[0]][4].split('|')[0]); if (g !== o.gloss && !o.also.some(a => a[1] === g)) o.also.push([W[en[0]][0], g]); }
     }
