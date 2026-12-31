@@ -9,6 +9,11 @@ A handwriting notepad for iPad (iPadOS 17.5 or later). No build step and no serv
 
 After the first full load it opens and reads handwriting offline.
 
+## Using it
+
+- Each square has a small switch in its corner. Outlined means the reader decides and shows what it read; tap to fix the square to 漢 kanji, あ hiragana or ア katakana.
+- Romaji appears under each word. Turn it off in Options.
+
 ## What runs where
 
 - Handwriting recognition, readings and word meanings: on the iPad.

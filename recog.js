@@ -138,7 +138,7 @@
     const n = I.length, c = [];
     for (const t of T) {
       const m = t.s.length;
-      if (m > n * 3 + 3 || n > m * 1.6 + 2) continue;
+      if (o.only ? !o.only(t.c) : m > n * 3 + 3 || n > m * 1.6 + 2) continue;
       let v = 0; const g = t.f; for (let i = 0; i < DIM; i++) v += f[i] * g[i];
       c.push([1 - v + .004 * Math.abs(n - m) + .012 * t.t, t]);
     }

@@ -1,7 +1,7 @@
 // Turns recognised characters into words: finds the best path through every cell's candidates
 // using the dictionary, so context settles look-alikes (ロ/口, り/リ) and splits the sentence.
 (function (root) {
-  let W = [], KJ = new Map(), IX = new Map(), KEYS = [];
+  let W = [], KJ = new Map(), IX = new Map(), KEYS = [], SPLIT = {};
   const VERB = '1rSkqmutgbNiZK';
 
   /* ---- conjugations: class -> {suffix: [label, reading?]} ---- */
@@ -42,7 +42,8 @@
   const isKana = c => c >= 'ぁ' && c <= 'ヿ', isKata = c => c >= 'ァ' && c <= 'ー', isKan = c => c >= '一' && c <= '鿿' || c === '々', isDig = c => c >= '0' && c <= '9';
   const PUNCT = '。、！？';
 
-  function load(words, kanji) {
+  function load(words, kanji, splits) {
+    SPLIT = splits || {};
     W = words; KJ = new Map(kanji.map(k => [k[0], k])); IX = new Map();
     const add = (s, i, kind, cl) => { const a = IX.get(s); if (a) { if (a.length < 24) a.push([i, kind, cl]); } else IX.set(s, [[i, kind, cl]]); };
     W.forEach((w, i) => {
@@ -119,6 +120,44 @@
   }
 
   const kataHira = s => s.replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 96));
+  /* ---- romaji (Hepburn, long vowels marked: とうきょう -> tōkyō) ---- */
+  const RO = {};
+  for (const [c, s] of [['', 'あいうえお'], ['k', 'かきくけこ'], ['s', 'さしすせそ'], ['t', 'たちつてと'], ['n', 'なにぬねの'], ['h', 'はひふへほ'], ['m', 'まみむめも'], ['r', 'らりるれろ'], ['g', 'がぎぐげご'], ['z', 'ざじずぜぞ'], ['d', 'だぢづでど'], ['b', 'ばびぶべぼ'], ['p', 'ぱぴぷぺぽ']]) [...s].forEach((k, i) => RO[k] = c + 'aiueo'[i]);
+  Object.assign(RO, { し: 'shi', ち: 'chi', つ: 'tsu', ふ: 'fu', じ: 'ji', ぢ: 'ji', づ: 'zu', や: 'ya', ゆ: 'yu', よ: 'yo', わ: 'wa', を: 'o', ん: 'n', ゔ: 'vu', ぁ: 'a', ぃ: 'i', ぅ: 'u', ぇ: 'e', ぉ: 'o', ゃ: 'ya', ゅ: 'yu', ょ: 'yo' });
+  const BAR = { a: 'ā', i: 'ī', u: 'ū', e: 'ē', o: 'ō' };
+  function romaji(kana, cuts = []) { // cuts: positions where two vowels meet but stay separate (井上 inoue)
+    const s = [...kataHira(kana)]; let o = '';
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i], b = o.slice(-1);
+      if (c === 'っ') { const n = s[i + 1] && RO[s[i + 1]]; if (n && !'aiueo'.includes(n[0])) o += n[0] === 'c' ? 't' : n[0]; continue; }
+      if (c === 'ー') { if (BAR[b]) o = o.slice(0, -1) + BAR[b]; continue; }
+      if ((c === 'う' && (b === 'o' || b === 'u') || c === 'お' && b === 'o') && !cuts.includes(i)) { o = o.slice(0, -1) + BAR[b]; continue; }
+      const r = RO[c]; if (!r) { o += PUNCT.includes(c) ? '' : c; continue; }
+      if ('ゃゅょ'.includes(c) && /[^aeo]i$/.test(o)) { o = o.slice(0, -1) + (/(sh|ch|j)i$/.test(o) ? r[1] : r); continue; }
+      if ('ぁぃぇぉ'.includes(c) && b === 'u') { o = o.slice(0, -1) + (/(^|[^bdfgkmnprstvz])u$/.test(o) && !/tsu$/.test(o) ? 'w' : '') + r; continue; }
+      if ('ぁぃぅぇぉ'.includes(c) && 'ei'.includes(b) && /(te|de|shi|chi|ji)$/.test(o)) { o = o.slice(0, -1) + r; continue; }
+      if (/^[aiueoy]/.test(r) && b === 'n' && s[i - 1] === 'ん') o += '’';
+      o += r;
+    }
+    return o;
+  }
+  const PART = { は: 'wa', へ: 'e', を: 'o', には: 'ni wa', では: 'de wa', とは: 'to wa', のは: 'no wa', ですか: 'desu ka', ですね: 'desu ne', ではない: 'de wa nai', ではありません: 'de wa arimasen', ではありませんでした: 'de wa arimasen deshita', じゃない: 'ja nai', じゃありません: 'ja arimasen', ありがとうございます: 'arigatō gozaimasu', ありがとうございました: 'arigatō gozaimashita', おはようございます: 'ohayō gozaimasu', お願いします: 'onegai shimasu' };
+  // word breaks inside a conjugated ending: 食べてはいけない tabete wa ikenai
+  const breaks = s => s.replace(/([てで])は(いけ)/, '$1 わ $2').replace(/([てで])も(いい)(ですか)?/, (_, a, b, c) => a + ' も ' + b + (c ? ' です か' : ''))
+    .replace(/([てで])(?=いる|いま|いた|いな|いて|いく|くださ|から|も$|み|しま|おく|ある|くれ|もら|ほしい|くる|きた|ありがとう)/g, '$1 ').replace(/(なければ)(?=な)/, '$1 ').replace(/なくても /, 'なくて も ').replace(/らいい$/, 'ら いい').replace(/ことがある$/, ' こと が ある');
+  function speak(t, o) {
+    if (t.p) return '';
+    if (o.type === 'particle') return PART[t.surf] || romaji(t.surf);
+    if (t.dig) return t.surf;
+    const k = o.read || ([...t.surf].some(isKan) ? '' : t.surf); if (!k) return '';
+    const w = t.e >= 0 ? W[t.e] : null; let cuts = w && SPLIT[w[0]] || [];
+    if (t.cl === 'u') { const at = k.length - t.suf.length; cuts = [...cuts, at]; }  // 思う omou, not omō
+    if (t.cl) { const at = k.length - t.suf.length, stem = k.slice(0, Math.max(0, at)); return romaji(stem + breaks(k.slice(stem.length)), cuts).replace(/ +/g, ' ').trim(); }
+    let r = romaji(k, cuts);
+    if (w && k.length > 1 && k.endsWith('は') && !w[3].includes('n')) r = r.replace(/ha$/, 'wa'); // こんにちは
+    return r;
+  }
+
   const strip = g => g.replace(/\([^()]*\)/g, '').replace(/\([^()]*\)/g, '').replace(/\s+/g, ' ').replace(/ ([;,.])/g, '$1').trim();
   const short = g => {
     const p = strip(g).split(';').map(s => s.trim()).filter(Boolean); let o = p[0] || g;
@@ -144,6 +183,7 @@
       else if (t.cl) { const cut = t.cl === 'Z' ? 2 : 1; o.read = rd.slice(0, -cut) + t.suf; }
       else o.read = rd;
     }
+    o.read = o.read.replace('下さい', 'ください').replace(/方$/, 'かた');
     if (o.read === t.surf) o.read = '';
     o.dict = w[0]; o.senses = w[4].split('|'); o.gloss = short(o.senses[0]) || o.senses[0]; o.form = t.cl ? FORMS[t.cl][t.suf] : '';
     if (t.cl || w[0] !== t.surf) o.base = w[0];
@@ -155,8 +195,8 @@
   function analyse(cells) {
     const t = segment(cells), out = [];
     for (const x of t) { const l = out[out.length - 1]; if (x.dig && l && l.dig) { l.surf += x.surf; l.n++; } else out.push(x); }
-    return out.map(describe);
+    return out.map(t => { const o = describe(t); o.rom = speak(t, o); return o; });
   }
-  const api = { load, analyse, SMALL, isKana, isKan, kanji: c => KJ.get(c) };
+  const api = { load, analyse, SMALL, isKana, isKan, romaji, kind: c => isKan(c) ? 'k' : c >= 'ぁ' && c <= 'ゖ' ? 'h' : c >= 'ァ' && c <= 'ー' && c !== '・' ? 't' : '', kanji: c => KJ.get(c) };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(this);
